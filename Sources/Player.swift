@@ -51,18 +51,34 @@ import WidgetKit
             try? await Task.sleep(for: .seconds(wait)); if Task.isCancelled { return }
             if m.app == "com.apple.Music" { data = ask("tell application id \"com.apple.Music\" to get raw data of artwork 1 of current track")?.data }
             else if m.app == "com.spotify.client", let link = ask("tell application id \"com.spotify.client\" to get artwork url of current track")?.stringValue, let u = URL(string: link), u.scheme == "https", u.host()?.hasSuffix(".scdn.co") == true { data = await get(u) }
+            else if Self.browsers.contains(m.app), !m.album.isEmpty { data = await catalogue(m) }
             else if Self.browsers.contains(m.app), let tab = tabs(m.app).first(where: { $0.name.localizedCaseInsensitiveContains(m.title) }) {
                 film = true; let id = tab.id
                 for size in ["maxresdefault", "hqdefault"] where data == nil { data = await get(URL(string: "https://i.ytimg.com/vi/\(id)/\(size).jpg")!) }
             } else if m.app != "com.spotify.client", !Self.browsers.contains(m.app) { return }
         }
-        if !Task.isCancelled { await lookAround() }
+        // The cover first, then the slower list of other videos.
+        defer { if !Task.isCancelled { Task { await self.lookAround() } } }
         guard !Task.isCancelled, let data, let cover = Self.cut(data, film ? 16.0 / 9 : 1), now?.title == m.title, now?.app == m.app else { return }
         let name = UUID().uuidString + ".jpg", old = (try? FileManager.default.contentsOfDirectory(atPath: Media.covers.path)) ?? []
         try? FileManager.default.createDirectory(at: Media.covers, withIntermediateDirectories: true)
         guard (try? cover.write(to: Media.covers.appendingPathComponent(name))) != nil else { return }
         for f in old where f != now?.cover && !f.hasPrefix("tab-") { try? FileManager.default.removeItem(at: Media.covers.appendingPathComponent(f)) }
         if var n = now { n.cover = name; n.video = film; show(n) }
+    }
+    /// Music in a browser, such as Spotify's website, comes with its album's name but no picture. Apple's public catalogue has the picture.
+    private func catalogue(_ m: Media) async -> Data? {
+        struct Found: Decodable { struct Song: Decodable { let trackName, artistName, collectionName, artworkUrl100: String? }; let results: [Song] }
+        func plain(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).filter { $0.isLetter || $0.isNumber } }
+        // "Song - Remastered 2011" and "Song (feat. Someone)" are called "Song" elsewhere.
+        let name = m.title.replacing(#/ - .*$| [(\[].*$/#, with: ""), by = m.artist.components(separatedBy: ",")[0], album = plain(m.album)
+        var u = URLComponents(string: "https://itunes.apple.com/search")!
+        u.queryItems = [.init(name: "term", value: "\(name) \(by)"), .init(name: "entity", value: "song"), .init(name: "limit", value: "25")]
+        guard !plain(name).isEmpty, !plain(by).isEmpty, let link = u.url, let d = await get(link), let all = try? JSONDecoder().decode(Found.self, from: d).results else { return nil }
+        let same = all.filter { plain($0.artistName ?? "").contains(plain(by)) && plain($0.trackName ?? "").hasPrefix(plain(name)) }
+        guard let best = same.first(where: { plain($0.collectionName ?? "") == album }) ?? same.first(where: { plain($0.collectionName ?? "").hasPrefix(album) }) ?? same.first,
+              let art = best.artworkUrl100.flatMap({ URL(string: $0.replacingOccurrences(of: "100x100", with: "600x600")) }), art.scheme == "https", art.host()?.hasSuffix(".mzstatic.com") == true else { return nil }
+        return await get(art)
     }
     /// The YouTube videos open in the browser's tabs.
     private func tabs(_ app: String) -> [Media.Tab] {

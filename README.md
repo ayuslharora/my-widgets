@@ -95,7 +95,8 @@ Then click the date in the menu bar, choose **Edit Widgets** and search for **My
 
 - Everything is read on your Mac and stays there. The weather comes from [Open-Meteo](https://open-meteo.com),
   which gets the city name you search for, then its coordinates. **Now Playing** gets covers from
-  Spotify, and pictures of the videos in your open tabs from YouTube.
+  Spotify, and pictures of the videos in your open tabs from YouTube. For music in a browser, it looks the cover up in
+  Apple's public catalogue by song, artist and album.
 - **Claude Today** and the **Codex** widgets use only times, folders and limits from the logs, never your messages.
 - **Photo** keeps its own copies in `~/Library/Application Support/MyWidgets`. Your originals aren't changed.
 
