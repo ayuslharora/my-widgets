@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>
+<key>com.apple.security.app-sandbox</key><true/>
+<key>com.apple.security.network.client</key><true/>
+<key>com.apple.security.device.bluetooth</key><true/>
+<key>com.apple.security.personal-information.calendars</key><true/>
+<key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key><array>
+<string>/Library/Application Support/MyWidgets/</string>
+<string>/Library/Application Support/InternshipWidget/widget.json</string>
+<string>/Library/Application Support/InternshipWidget/names.json</string>
+<string>/Library/Application Support/InternshipWidget/steps.json</string>
+<string>/Library/Application Support/Knowledge/</string>
+<string>/.claudetouchbar/mascot/</string>
+<string>/.claudetouchbar/limits.json</string>
+<string>/.claude/projects/</string>
+<string>/.codex/sessions/</string>
+</array></dict></plist>
