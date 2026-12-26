@@ -108,6 +108,11 @@ struct Gallery: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { n in
             if let w = n.object as? NSWindow, w.title == "My Widgets" { awake = w.occlusionState.contains(.visible) }
         }
+        // A window that opens behind another one or on another desktop was never on show, so macOS has no change to announce.
+        .task {
+            try? await Task.sleep(for: .seconds(1))
+            if let w = NSApp.windows.first(where: { $0.title == "My Widgets" }) { awake = w.occlusionState.contains(.visible) }
+        }
         .background {
             ZStack {
                 LinearGradient(colors: [Color(red: 0.13, green: 0.35, blue: 0.45), Color(red: 0.20, green: 0.18, blue: 0.42), Color(red: 0.62, green: 0.32, blue: 0.36)], startPoint: .topLeading, endPoint: .bottomTrailing)
