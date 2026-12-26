@@ -4,6 +4,8 @@
 
 Twenty-one glassy widgets for the Mac's desktop and Notification Center, with animations that never stop.
 
+**[Play with them at widget.ayuslh.in](https://widget.ayuslh.in)**, and [vote for your favourite](https://github.com/ayuslharora/my-widgets/issues/1).
+
 <p align="center">
   <picture><img src="docs/playing.webp" width="378" alt="Now Playing"></picture> <picture><img src="docs/orbital.webp" width="180" alt="Orbital"></picture> <picture><img src="docs/weather.webp" width="180" alt="Weather"></picture><br>
   <picture><img src="docs/battery.webp" width="180" alt="Battery"></picture> <picture><img src="docs/clock.webp" width="180" alt="Clock"></picture> <picture><img src="docs/next.webp" width="378" alt="Next Up"></picture><br>

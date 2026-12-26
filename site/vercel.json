@@ -1,0 +1,4 @@
+{
+  "framework": "vite",
+  "headers": [{ "source": "/(film|play|planets|mascots)/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800" }] }]
+}
