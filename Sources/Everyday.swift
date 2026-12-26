@@ -155,17 +155,17 @@ extension PhotoChange {
     }
 }
 
-/// The last two weeks with Codex as a constellation: a star for each day, higher and brighter the longer you worked.
+/// The last two weeks with Codex or Claude as a constellation: a star for each day, higher and brighter the longer you worked.
 struct CodexView: View {
-    let c: Codex?, now: Date, on: Bool
+    let c: Codex?, now: Date, on: Bool; var title = "Codex", tint = violet
     var body: some View {
         if let c {
             let top = Double(max(c.days.max() ?? 0, 30)), total = c.days.reduce(0, +)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("Codex").font(.system(size: 13, weight: .semibold))
-                        Text(length(total)).font(figure(27)).monospacedDigit().foregroundStyle(violet)
+                        Text(title).font(.system(size: 13, weight: .semibold))
+                        Text(length(total)).font(figure(27)).monospacedDigit().foregroundStyle(tint)
                     }
                     Spacer()
                     if let l = c.limit {
@@ -178,12 +178,12 @@ struct CodexView: View {
                 GeometryReader { g in
                     let stars = c.days.enumerated().map { CGPoint(x: 6 + (g.size.width - 12) * Double($0.offset) / Double(max(c.days.count - 1, 1)), y: g.size.height - 7 - (g.size.height - 16) * (Double($0.element) / top).squareRoot()) }
                     Specks(count: 260, inner: 0, outer: 230, seed: 5, tall: 1, wide: 1).fill(.white.opacity(0.35)).frame(width: 460, height: 460).spin(600, on).position(x: g.size.width / 2, y: 120).frame(width: g.size.width, height: g.size.height).clipped()
-                    Path { p in p.addLines(stars) }.stroke(violet.opacity(0.45), lineWidth: 1)
+                    Path { p in p.addLines(stars) }.stroke(tint.opacity(0.45), lineWidth: 1)
                     ForEach(stars.indices, id: \.self) { i in
                         let share = Double(c.days[i]) / top, size = c.days[i] == 0 ? 3 : 5 + 5 * share
                         ZStack {
-                            if c.days[i] > 0 { Circle().fill(RadialGradient(colors: [violet.opacity(0.6), .clear], center: .center, startRadius: 0, endRadius: size * 1.7)).frame(width: size * 3.4, height: size * 3.4) }
-                            Circle().fill(c.days[i] == 0 ? violet.opacity(0.6) : .white).frame(width: size, height: size)
+                            if c.days[i] > 0 { Circle().fill(RadialGradient(colors: [tint.opacity(0.6), .clear], center: .center, startRadius: 0, endRadius: size * 1.7)).frame(width: size * 3.4, height: size * 3.4) }
+                            Circle().fill(c.days[i] == 0 ? tint.opacity(0.6) : .white).frame(width: size, height: size)
                             if i == stars.count - 1 { Circle().stroke(AngularGradient(colors: [orange.opacity(0), orange], center: .center), lineWidth: 1.5).frame(width: size + 8, height: size + 8).spin(4, on) }
                         }.position(stars[i])
                     }

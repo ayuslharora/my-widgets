@@ -18,8 +18,7 @@ struct Style: Codable, Equatable {
     var motion = true
     var photoMinutes: Double?   // how long each photo stays
     var photoChange: String?    // a PhotoChange
-    var nextCalendar: String?   // only this calendar in Next Up
-    var markCalendar: String?   // where internship dates go
+    var nextCalendar: String?   // events only from this calendar, or from this account as "source:" and its id
     var city: City?
     var countName: String?, countDate: Date?
     static func load() -> Style {
@@ -230,13 +229,19 @@ struct Internships {
 // MARK: Today
 
 struct Plan { let title: String, start: Date, end: Date }
+/// The calendars behind the choice in the app, or nil for all of them.
+func chosen(_ choice: String?, _ store: EKEventStore) -> [EKCalendar]? {
+    guard let choice else { return nil }
+    let found = store.calendars(for: .event).filter { choice == $0.calendarIdentifier || choice == "source:" + $0.source.sourceIdentifier }
+    return found.isEmpty ? nil : found
+}
 struct Day {
     var plans: [Plan] = [], calendar = true
     static func load() -> Day {
         var day = Day(plans: Internships.load()?.today ?? [], calendar: EKEventStore.authorizationStatus(for: .event) == .fullAccess)
         if day.calendar {
             let store = EKEventStore(), c = Calendar.current, start = c.startOfDay(for: .now)
-            let found = store.events(matching: store.predicateForEvents(withStart: start, end: c.date(byAdding: .day, value: 1, to: start)!, calendars: nil))
+            let found = store.events(matching: store.predicateForEvents(withStart: start, end: c.date(byAdding: .day, value: 1, to: start)!, calendars: chosen(Style.load().nextCalendar, store)))
             day.plans += found.filter { !$0.isAllDay }.map { Plan(title: $0.title ?? "Event", start: $0.startDate, end: $0.endDate) }
         }
         day.plans.sort { $0.start < $1.start }
@@ -354,7 +359,30 @@ struct Claude {
         func left(_ now: Date) -> Int { resets > now ? Int((100 - used).rounded()) : 100 }
     }
     /// Reads only the time and folder of each line, never the messages.
-    static func scan(_ data: Data, since: Int, into out: inout [String: [Int]]) {
+    /// The last two weeks, in the same shape as Codex. Old logs are big, so days that are over are read once and kept.
+    static func weeks() -> Codex {
+        let c = Calendar.current, today = c.startOfDay(for: .now), days = (0..<14).map { c.date(byAdding: .day, value: $0 - 13, to: today)! }
+        func key(_ d: Date) -> String { let p = c.dateComponents([.year, .month, .day], from: d); return "\(p.year!)-\(p.month!)-\(p.day!)" }
+        let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("MyWidgets-claude-days.json")
+        var known = (try? JSONDecoder().decode([String: Int].self, from: Data(contentsOf: cache))) ?? [:]
+        let from = days.first { $0 == today || known[key($0)] == nil } ?? today
+        var stamps: [String: [Int]] = [:]
+        let files = FileManager.default.enumerator(at: home.appendingPathComponent(".claude/projects"), includingPropertiesForKeys: [.contentModificationDateKey])
+        while let f = files?.nextObject() as? URL {
+            guard f.pathExtension == "jsonl", let at = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, at >= from else { continue }
+            autoreleasepool { if let data = try? Data(contentsOf: f, options: .alwaysMapped) { scan(data, since: Int(from.timeIntervalSince1970), apart: from == today ? 0 : 15, into: &stamps) } }
+        }
+        for d in days where d >= from {
+            let start = Int(d.timeIntervalSince1970), end = Int(c.date(byAdding: .day, value: 1, to: d)!.timeIntervalSince1970)
+            known[key(d)] = once(stamps.mapValues { $0.filter { $0 >= start && $0 < end } }) / 60
+        }
+        let out = days.map { known[key($0)] ?? 0 }
+        let over = Dictionary(uniqueKeysWithValues: days.dropLast().map { (key($0), known[key($0)] ?? 0) })
+        if from != today { try? JSONEncoder().encode(over).write(to: cache, options: .atomic) }
+        return Codex(days: out, limit: Limit.load())
+    }
+    /// Lines closer together than `apart` seconds are skipped, which saves memory on long stretches.
+    static func scan(_ data: Data, since: Int, apart: Int = 0, into out: inout [String: [Int]]) {
         let time = Array("\"timestamp\":\"".utf8), cwd = Array("\"cwd\":\"".utf8)
         data.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else { return }
@@ -372,7 +400,7 @@ struct Claude {
                 guard let q = memchr(from, 34, (line + n) - from) else { continue }
                 let path = Data(bytes: from, count: UnsafeRawPointer(q) - from)
                 if path != last { last = path; name = label(String(decoding: path, as: UTF8.self)) }
-                if let name { out[name, default: []].append(when) }
+                if let name { if apart > 0, let was = out[name]?.last, when >= was, when - was < apart { continue }; out[name, default: []].append(when) }
             }
         }
     }

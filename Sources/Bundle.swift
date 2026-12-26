@@ -54,9 +54,6 @@ struct InternshipsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "internships", provider: Feed<Internships?>(sample: Internships(), minutes: 15) {
             let apps = Internships.all()
-            #if INTERNSHIPS
-            if let apps { Marker.mark(apps, in: Style.load().markCalendar) }
-            #endif
             return apps.map(Internships.count)
         }) { InternshipsView(i: $0.value, on: $0.style.motion).card($0.style) }
             .configurationDisplayName("Internships").description("Your next deadline and your counts.").supportedFamilies([.systemMedium]).glass()
@@ -200,8 +197,14 @@ struct AgendaWidget: Widget {
 struct Clocks: WidgetBundle {
     var body: some Widget { PomodoroWidget(); TimerWidget(); StopwatchWidget(); CodexTodayWidget(); AgendaWidget() }
 }
+struct ClaudeWeeksWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "claudeweeks", provider: Feed(sample: Codex(), minutes: 15) { Claude.weeks() }) { CodexView(c: $0.value, now: $0.date, on: $0.style.motion, title: "Claude Code", tint: clay).card($0.style) }
+            .configurationDisplayName("Claude Code").description("Your last two weeks as a constellation, and your limit.").supportedFamilies([.systemMedium]).glass()
+    }
+}
 struct Everyday: WidgetBundle {
-    var body: some Widget { ClockWidget(); MonthWidget(); CountdownWidget(); StorageWidget(); CodexWidget() }
+    var body: some Widget { ClockWidget(); MonthWidget(); CountdownWidget(); StorageWidget(); ClaudeWeeksWidget(); CodexWidget() }
 }
 @main struct MyWidgets: WidgetBundle {
     var body: some Widget {

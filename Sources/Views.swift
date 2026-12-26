@@ -3,6 +3,7 @@ import WidgetKit
 
 let mint = Color(red: 0.47, green: 0.84, blue: 0.70), orange = Color(red: 1, green: 0.62, blue: 0.26)
 let soft = Color.white.opacity(0.75), alarm = Color(red: 1, green: 0.45, blue: 0.40), yellow = Color(red: 1, green: 0.82, blue: 0.30)
+let clay = Color(red: 0.96, green: 0.63, blue: 0.49)
 let violet = Color(red: 0.70, green: 0.66, blue: 1)
 /// Green, orange or red.
 func level<A: RangeExpression, B: RangeExpression>(_ n: Int, good: A, fair: B) -> Color where A.Bound == Int, B.Bound == Int { good.contains(n) ? mint : fair.contains(n) ? orange : alarm }

@@ -25,6 +25,7 @@ struct Gallery: View {
     @State private var storage = Storage.now()
     @State private var codex: Codex? = Codex()
     @State private var agenda = Agenda()
+    @State private var weeks = Codex()
     @State private var timers = Timers.load()
     init(_ style: Style, _ photos: [Photo], _ version: Int) { self.style = style; self.photos = photos; self.version = version }
     private func card<V: View>(_ name: String, _ wide: Bool = false, @ViewBuilder _ v: () -> V) -> some View {
@@ -44,7 +45,6 @@ struct Gallery: View {
                 let now = time.date, on = style.motion
                 VStack(spacing: 18) {
                     card("Today", true) { TodayView(day: day, now: now, on: on) }
-                    card("Next Up", true) { AgendaView(a: agenda, now: now, on: on) }
                     if !photos.isEmpty, case let photo = photos[shown % photos.count], let image = NSImage(contentsOf: photo.file(.wide)) {
                         frame("Photo", true, PhotoCard(id: "\(photo.id)\(version)", image: image, change: style.photoChange.flatMap(PhotoChange.init) ?? .fade))
                     }
@@ -54,11 +54,13 @@ struct Gallery: View {
                         else { frame("Weather", false, WeatherView(w: weather, now: now, on: on).padding(16).background { if let weather { Sky(w: weather, now: now, on: on) } else { Glass(style: style) } }) }
                     }
                     card("Claude Today", true) { ClaudeView(c: claude, now: now, on: on) }
+                    card("Next Up", true) { AgendaView(a: agenda, now: now, on: on) }
                     card("Codex Today", true) { ClaudeView(c: codex?.today ?? Claude(projects: [], total: 0, limit: nil), now: now, on: on, title: "Codex today", robot: true) }
                     card("Pomodoro", true) { PomodoroView(t: timers, now: now, on: on) }
                     card("Timer", true) { TimerView(t: timers, now: now, on: on) }
                     card("Stopwatch", true) { StopwatchView(t: timers, now: now, on: on) }
                     HStack(spacing: 16) { card("Clock") { ClockView(now: now, on: on) }; card("Month") { MonthView(now: now, on: on) } }
+                    card("Claude Code", true) { CodexView(c: weeks, now: now, on: on, title: "Claude Code", tint: clay) }
                     card("Codex", true) { CodexView(c: codex, now: now, on: on) }
                     card("Screen Time", true) { ScreenTimeView(t: screen, now: now, on: on) }
                     #if INTERNSHIPS
@@ -83,8 +85,8 @@ struct Gallery: View {
         .task(id: style.city) { weather = await Weather.fetch() }
         .task {
             // Reading the logs takes a moment, so not on the main thread.
-            let read = await Task.detached { (Claude.load(), ScreenTime.load(), Day.load(), Codex.load()) }.value
-            claude = read.0; screen = read.1; day = read.2; codex = read.3
+            let read = await Task.detached { (Claude.load(), ScreenTime.load(), Day.load(), Codex.load(), Claude.weeks()) }.value
+            claude = read.0; screen = read.1; day = read.2; codex = read.3; weeks = read.4
         }
     }
 }
@@ -98,7 +100,6 @@ struct Settings: View {
     @State private var cityText = ""
     @State private var cities: [City] = []
     @State private var cityNote = ""
-    @State private var markNote = ""
     private var calendars: [EKCalendar] { ask.calendar == .fullAccess ? EKEventStore().calendars(for: .event).sorted { ($0.source.title, $0.title) < ($1.source.title, $1.title) } : [] }
     private func name(_ c: EKCalendar) -> String { c.source.title.isEmpty || c.source.title == c.title ? c.title : "\(c.title) (\(c.source.title))" }
     @State private var timers = Timers.load()
@@ -193,24 +194,14 @@ struct Settings: View {
             Section("Calendar") {
                 if ask.calendar == .fullAccess {
                     let all = calendars
-                    Picker("Next Up shows", selection: Binding { style.nextCalendar } set: { style.nextCalendar = $0; apply() }) {
+                    Picker("Show events from", selection: Binding { style.nextCalendar } set: { style.nextCalendar = $0; apply() }) {
                         Text("All calendars").tag(String?.none)
+                        ForEach(Array(Dictionary(grouping: all, by: \.source.sourceIdentifier)).sorted { $0.value[0].source.title < $1.value[0].source.title }, id: \.key) { Text("Account: \($0.value[0].source.title)").tag(String?.some("source:" + $0.key)) }
                         ForEach(all, id: \.calendarIdentifier) { Text(name($0)).tag(String?.some($0.calendarIdentifier)) }
                     }
-                    #if INTERNSHIPS
-                    Picker("Add internship dates to", selection: Binding { style.markCalendar } set: { id in
-                        style.markCalendar = id; style.save(); markNote = ""
-                        if id != nil { markNote = Internships.all().flatMap { Marker.mark($0, in: id) }.map { $0 == 0 ? "Everything is already there." : "Added \($0) \($0 == 1 ? "date" : "dates")." } ?? "This calendar can't be changed. Choose another one." }
-                        WidgetCenter.shared.reloadAllTimelines()
-                    }) {
-                        Text("Off").tag(String?.none)
-                        ForEach(all.filter(\.allowsContentModifications), id: \.calendarIdentifier) { Text(name($0)).tag(String?.some($0.calendarIdentifier)) }
-                    }
-                    if !markNote.isEmpty { Text(markNote).foregroundStyle(.secondary) }
-                    #endif
                 } else { Text("Allow Calendar below to see your events.").foregroundStyle(.secondary) }
                 LabeledContent { Button("Add Account…") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension")!) } } label: {
-                    Text("Google Calendar"); Text("Add your Google account to this Mac and turn on Calendars.")
+                    Text("Google Calendar"); Text("Add your Google account to this Mac and turn on Calendars. You can have more than one, and choose which to show above.")
                 }
             }
             Section("Weather") {
