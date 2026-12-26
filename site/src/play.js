@@ -18,6 +18,9 @@ const what = {
 
 // Strips are big, so only the last few stay in memory.
 const kept = new Map(); function strip(name) { let s = kept.get(name); if (s) { kept.delete(name); kept.set(name, s); return s; } const i = new Image(); i.src = `/play/${name}.webp`; s = { i, ready: false }; s.load = i.decode().then(() => { s.ready = true; }).catch(() => { kept.delete(name); }); kept.set(name, s); if (kept.size > 9) kept.delete(kept.keys().next().value); return s; }
+// Fetched ahead, but only unpacked when you touch the widget.
+const asked = new Set(); function fetchAhead(names) { if (navigator.connection?.saveData) return; for (const n of names) if (!asked.has(n)) { asked.add(n); fetch(`/play/${n}.webp`, { priority: 'low' }).then((r) => r.blob()).catch(() => asked.delete(n)); } }
+const others = { playing: ['playing-off', 'playing-b', 'playing-b-off'], battery: ['battery-on'], weather: ['weather-rain', 'weather-snow'], system: ['system-top'], pomodoro: ['pomodoro-off'], timer: ['timer-off'], stopwatch: ['stopwatch-off'], cookie: ['cookie-b', 'cookie-c'] };
 const nameOf = (t) => t.w.strip?.(t) ?? t.name;
 async function show(t) {
   const name = nameOf(t), s = strip(name), mine = t.ask = (t.ask ?? 0) + 1; t.used = performance.now(); if (!s.ready) { await s.load; if (!s.ready || mine !== t.ask) return; }
@@ -34,8 +37,9 @@ function run(t) { clearInterval(t.tick); t.keep = true; t.tick = setInterval(() 
 let still = false;
 export function play(calm) {
   still = calm; const hover = matchMedia('(hover: hover)').matches && !still, all = {};
+  const near = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { near.unobserve(e.target); const n = e.target.dataset.w; fetchAhead([n]); setTimeout(() => fetchAhead(others[n] ?? []), 1200); } }, { rootMargin: '500px 0px' });
   document.querySelectorAll('[data-w]').forEach((f) => {
-    const el = f.querySelector('.tile'), name = f.dataset.w, w = what[name], t = all[name] = { name, w, el, c: el.querySelector('canvas'), range: el.querySelector('input'), k: w.from ?? 0, turn: 0 }, wide = f.classList.contains('wide') ? 344 : 164; t.range.value = t.k * (N - 1);
+    near.observe(f); const el = f.querySelector('.tile'), name = f.dataset.w, w = what[name], t = all[name] = { name, w, el, c: el.querySelector('canvas'), range: el.querySelector('input'), k: w.from ?? 0, turn: 0 }, wide = f.classList.contains('wide') ? 344 : 164; t.range.value = t.k * (N - 1);
     for (const [label, x, y, bw, bh, act] of w.buttons ?? []) { const b = document.createElement('button'); b.type = 'button'; b.ariaLabel = label; Object.assign(b.style, { left: `${x / wide * 100}%`, top: `${y / 164 * 100}%`, width: `${bw / wide * 100}%`, height: `${bh / 164 * 100}%` }); b.addEventListener('click', () => { if (t.dragged) { t.dragged = false; return; } cancelAnimationFrame(t.anim); t.anim = 0; act(t); show(t); }); el.append(b); }
     const tap = () => (w.tap ?? sweep)(t); el.addEventListener('pointerenter', () => strip(nameOf(t)));
     el.addEventListener('pointerdown', (e) => { if (e.button) return; strip(nameOf(t)); t.down = { x: e.clientX, k: t.k, moved: false, on: e.target.closest('button') }; t.dragged = false; });
