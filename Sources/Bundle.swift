@@ -223,10 +223,21 @@ private struct MediaCard: View {
     let tick: Tick<Media?>
     var body: some View { MediaView(m: tick.value, now: tick.date, on: tick.style.motion, wide: family != .systemSmall, tall: family == .systemLarge).foregroundStyle(.white).containerBackground(for: .widget) { Glass(style: tick.style) } }
 }
+/// One picture every five seconds until the song ends, for the bar. The app sends every change, so the hourly look is only a spare.
+struct Songs: TimelineProvider {
+    func placeholder(in c: Context) -> Tick<Media?> { Tick(date: .now, value: Media(title: "Your music", artist: "From any app", rate: 1, duration: 214, elapsed: 61, stamp: Date.now.timeIntervalSince1970), style: .load()) }
+    func getSnapshot(in c: Context, completion: @escaping (Tick<Media?>) -> Void) { completion(c.isPreview ? placeholder(in: c) : Tick(date: .now, value: .load(), style: .load())) }
+    func getTimeline(in c: Context, completion: @escaping (Timeline<Tick<Media?>>) -> Void) {
+        let m = Media.load(), style = Style.load(), start = Date.now
+        var at = [0.0]
+        // Long videos move so slowly that fewer pictures are enough.
+        if let m, m.playing, m.duration > 0 { let left = (m.duration - m.at(start)) / m.rate; at = Array(stride(from: 0, through: max(left, 0), by: max(5, left / 120))) }
+        completion(Timeline(entries: at.map { Tick(date: start.addingTimeInterval($0), value: m, style: style) }, policy: .after(start.addingTimeInterval(max(3600, (at.last ?? 0) + 60)))))
+    }
+}
 struct MediaWidget: Widget {
     var body: some WidgetConfiguration {
-        // The app sends every change, so the hourly look is only a spare.
-        StaticConfiguration(kind: "media", provider: Feed<Media?>(sample: Media(title: "Your music", artist: "From any app", rate: 1, duration: 214, elapsed: 61), minutes: 60, step: 3600) { Media.load() }) { MediaCard(tick: $0) }
+        StaticConfiguration(kind: "media", provider: Songs()) { MediaCard(tick: $0) }
             .configurationDisplayName("Now Playing").description("What is playing in any app, with its cover and controls. The large one lists your other YouTube videos.").supportedFamilies([.systemSmall, .systemMedium, .systemLarge]).contentMarginsDisabled().glass()
     }
 }

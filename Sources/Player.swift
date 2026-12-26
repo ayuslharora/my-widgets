@@ -25,7 +25,8 @@ import WidgetKit
             struct Line: Decodable { var title, artist, album, app: String?, rate, duration, elapsed, stamp: Double? }
             guard let l = try? JSONDecoder().decode(Line.self, from: line) else { continue }
             var m = Media(title: l.title ?? "", artist: l.artist ?? "", album: l.album ?? "", app: l.app ?? "", rate: l.rate ?? 0, duration: l.duration ?? 0, elapsed: l.elapsed ?? 0, stamp: l.stamp ?? 0)
-            let same = now?.title == m.title && now?.artist == m.artist && now?.app == m.app
+            // A browser sends the new title first and its album a moment later, so a new album means looking again.
+            let same = now?.title == m.title && now?.artist == m.artist && now?.album == m.album && now?.app == m.app
             if same { m.cover = now?.cover; m.video = now?.video }
             m.others = now?.others
             // Some players report their position all the time. Only a jump is news.
@@ -46,8 +47,8 @@ import WidgetKit
     private static let browsers = ["com.brave.Browser", "com.google.Chrome", "com.microsoft.edgemac", "com.vivaldi.Vivaldi", "company.thebrowser.Browser", "org.chromium.Chromium", "com.apple.Safari"]
     private func find(_ m: Media) async {
         var data: Data?, film = false
-        // A web player can name itself a moment before its tab gets its title, so it is tried twice.
-        for wait in [0.3, 2.5] where data == nil {
+        // A web player can name itself a moment before its tab gets its title, so it is tried again.
+        for wait in [0.3, 2.5, 8] where data == nil {
             try? await Task.sleep(for: .seconds(wait)); if Task.isCancelled { return }
             if m.app == "com.apple.Music" { data = ask("tell application id \"com.apple.Music\" to get raw data of artwork 1 of current track")?.data }
             else if m.app == "com.spotify.client", let link = ask("tell application id \"com.spotify.client\" to get artwork url of current track")?.stringValue, let u = URL(string: link), u.scheme == "https", u.host()?.hasSuffix(".scdn.co") == true { data = await get(u) }
@@ -59,7 +60,7 @@ import WidgetKit
         }
         // The cover first, then the slower list of other videos.
         defer { if !Task.isCancelled { Task { await self.lookAround() } } }
-        guard !Task.isCancelled, let data, let cover = Self.cut(data, film ? 16.0 / 9 : 1), now?.title == m.title, now?.app == m.app else { return }
+        guard !Task.isCancelled, let data, let cover = Self.cut(data, film ? 16.0 / 9 : 1), now?.title == m.title, now?.album == m.album, now?.app == m.app else { return }
         let name = UUID().uuidString + ".jpg", old = (try? FileManager.default.contentsOfDirectory(atPath: Media.covers.path)) ?? []
         try? FileManager.default.createDirectory(at: Media.covers, withIntermediateDirectories: true)
         guard (try? cover.write(to: Media.covers.appendingPathComponent(name))) != nil else { return }

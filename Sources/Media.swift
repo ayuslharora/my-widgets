@@ -107,12 +107,8 @@ struct MediaView: View {
     /// Tap anywhere on it to jump there.
     @ViewBuilder private var bar: some View {
         if let m, m.duration > 0 {
-            VStack(spacing: 3) {
-                Group {
-                    // macOS moves this one by itself, second by second.
-                    if m.playing && sample == nil { PlayBar(span: m.span(now)) }
-                    else { GeometryReader { g in ZStack(alignment: .leading) { Capsule().fill(.white.opacity(0.22)); Capsule().fill(.white).frame(width: max(g.size.width * m.at(now) / m.duration, 5)) } } }
-                }.frame(height: 5)
+            VStack(spacing: 1) {
+                PlayBar(m: m, now: now, tone: Media.tone(sample ?? m.picture)).frame(height: 12)
                 .overlay { HStack(spacing: 0) { ForEach(0..<20, id: \.self) { i in to("seek-\(i * 5)") { Color.white.opacity(0.001).frame(height: 18) }.accessibilityLabel("Jump to \(i * 5)%") } } }
                 HStack {
                     if m.playing && sample == nil { Text(timerInterval: m.span(now), countsDown: false).frame(width: 60, alignment: .leading) } else { Text(clock(m.at(now))) }
@@ -170,18 +166,31 @@ private struct Vinyl: View {
     }
 }
 
-/// How far the song is. macOS redraws its own moving bar with every frame, which is free in a widget but costs a lot in the app's window, so there it moves once a second.
+/// How far the song is: a groove that fills with the cover's own light, up to a small playhead.
 struct PlayBar: View {
-    let span: ClosedRange<Date>
+    let m: Media, now: Date, tone: Color
     @Environment(\.preview) private var preview
     @Environment(\.moving) private var moving
     var body: some View {
-        if !preview { ProgressView(timerInterval: span, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }.progressViewStyle(.linear).tint(.white) }
-        else if moving { TimelineView(.periodic(from: span.lowerBound, by: 1)) { bar($0.date) } }
-        else { bar(.now) }
+        // The widget gets a new picture every few seconds and glides between them. The app's window moves it itself, and only while you can see it.
+        if preview, moving, m.playing { TimelineView(.periodic(from: now, by: 1)) { bar($0.date, 1) } } else { bar(preview ? .now : now, 5) }
     }
-    private func bar(_ now: Date) -> some View {
-        let all = max(span.upperBound.timeIntervalSince(span.lowerBound), 1)
-        return ProgressView(value: min(max(now.timeIntervalSince(span.lowerBound) / all, 0), 1)).progressViewStyle(.linear).tint(.white)
+    private func bar(_ now: Date, _ glide: Double) -> some View {
+        GeometryReader { g in
+            let w = g.size.width, x = max(min(w * m.at(now) / max(m.duration, 1), w - 5), 5)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.black.opacity(0.28)).overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.75)).frame(height: 6)
+                Capsule().fill(LinearGradient(colors: [tone.mixed(0.45), tone.mixed(0.88)], startPoint: .leading, endPoint: .trailing)).frame(width: x + 3, height: 6)
+                Circle().fill(.white).frame(width: 10, height: 10).shadow(color: .black.opacity(0.45), radius: 1.5, y: 0.5).offset(x: x - 5)
+            }.frame(height: g.size.height).animation(m.playing ? .linear(duration: min(glide, 2)) : nil, value: x)
+        }
+    }
+}
+extension Color {
+    /// Nearer to white, so a dark cover still gives a bar you can see.
+    func mixed(_ white: Double) -> Color {
+        guard let c = NSColor(self).usingColorSpace(.sRGB) else { return self }
+        func up(_ v: CGFloat) -> Double { v + (1 - v) * white }
+        return Color(red: up(c.redComponent), green: up(c.greenComponent), blue: up(c.blueComponent))
     }
 }
