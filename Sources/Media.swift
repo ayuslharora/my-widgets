@@ -172,17 +172,17 @@ struct PlayBar: View {
     @Environment(\.preview) private var preview
     @Environment(\.moving) private var moving
     var body: some View {
-        // The widget gets a new picture every few seconds and glides between them. The app's window moves it itself, and only while you can see it.
-        if preview, moving, m.playing { TimelineView(.periodic(from: now, by: 1)) { bar($0.date, 1) } } else { bar(preview ? .now : now, 5) }
+        // The widget gets a new picture every few seconds and glides between them. The app's window moves it once a second, and only while you can see it. Gliding there would redraw every frame.
+        if preview, moving, m.playing { TimelineView(.periodic(from: now, by: 1)) { bar($0.date) } } else { bar(preview ? .now : now) }
     }
-    private func bar(_ now: Date, _ glide: Double) -> some View {
+    private func bar(_ now: Date) -> some View {
         GeometryReader { g in
             let w = g.size.width, x = max(min(w * m.at(now) / max(m.duration, 1), w - 5), 5)
             ZStack(alignment: .leading) {
                 Capsule().fill(.black.opacity(0.28)).overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.75)).frame(height: 6)
                 Capsule().fill(LinearGradient(colors: [tone.mixed(0.45), tone.mixed(0.88)], startPoint: .leading, endPoint: .trailing)).frame(width: x + 3, height: 6)
                 Circle().fill(.white).frame(width: 10, height: 10).shadow(color: .black.opacity(0.45), radius: 1.5, y: 0.5).offset(x: x - 5)
-            }.frame(height: g.size.height).animation(m.playing ? .linear(duration: min(glide, 2)) : nil, value: x)
+            }.frame(height: g.size.height).animation(m.playing && !preview ? .linear(duration: 2) : nil, value: x)
         }
     }
 }
