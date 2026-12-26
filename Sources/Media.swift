@@ -110,7 +110,7 @@ struct MediaView: View {
             VStack(spacing: 3) {
                 Group {
                     // macOS moves this one by itself, second by second.
-                    if m.playing && sample == nil { ProgressView(timerInterval: m.span(now), countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }.progressViewStyle(.linear).tint(.white) }
+                    if m.playing && sample == nil { PlayBar(span: m.span(now)) }
                     else { GeometryReader { g in ZStack(alignment: .leading) { Capsule().fill(.white.opacity(0.22)); Capsule().fill(.white).frame(width: max(g.size.width * m.at(now) / m.duration, 5)) } } }
                 }.frame(height: 5)
                 .overlay { HStack(spacing: 0) { ForEach(0..<20, id: \.self) { i in to("seek-\(i * 5)") { Color.white.opacity(0.001).frame(height: 18) }.accessibilityLabel("Jump to \(i * 5)%") } } }
@@ -167,5 +167,21 @@ private struct Vinyl: View {
                 Circle().fill(AngularGradient(stops: [.init(color: .clear, location: 0), .init(color: .white.opacity(0.26), location: 0.11), .init(color: .clear, location: 0.2), .init(color: .clear, location: 0.5), .init(color: .white.opacity(0.18), location: 0.61), .init(color: .clear, location: 0.7), .init(color: .clear, location: 1)], center: .center)).mask(Circle().strokeBorder(lineWidth: s * 0.31))
             }.shadow(color: .black.opacity(0.4), radius: 3, x: 1, y: 1)
         }
+    }
+}
+
+/// How far the song is. macOS redraws its own moving bar with every frame, which is free in a widget but costs a lot in the app's window, so there it moves once a second.
+struct PlayBar: View {
+    let span: ClosedRange<Date>
+    @Environment(\.preview) private var preview
+    @Environment(\.moving) private var moving
+    var body: some View {
+        if !preview { ProgressView(timerInterval: span, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }.progressViewStyle(.linear).tint(.white) }
+        else if moving { TimelineView(.periodic(from: span.lowerBound, by: 1)) { bar($0.date) } }
+        else { bar(.now) }
+    }
+    private func bar(_ now: Date) -> some View {
+        let all = max(span.upperBound.timeIntervalSince(span.lowerBound), 1)
+        return ProgressView(value: min(max(now.timeIntervalSince(span.lowerBound) / all, 0), 1)).progressViewStyle(.linear).tint(.white)
     }
 }

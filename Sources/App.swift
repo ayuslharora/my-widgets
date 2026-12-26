@@ -14,10 +14,24 @@ final class Ask: NSObject, ObservableObject, CBCentralManagerDelegate {
     func askBluetooth() { central = CBCentralManager(delegate: self, queue: .main) }
     func centralManagerDidUpdateState(_ c: CBCentralManager) { bluetooth = CBManager.authorization; WidgetCenter.shared.reloadAllTimelines() }
 }
+/// Lets a preview move only while some of it is on show in the scrolling list.
+private struct OnShow<V: View>: View {
+    let awake: Bool, content: V
+    @State private var seen = false
+    var body: some View {
+        content.environment(\.moving, awake && seen).environment(\.preview, true).background {
+            GeometryReader { g in
+                let f = g.frame(in: .named("gallery"))
+                Color.clear.onChange(of: f.maxY > 0 && f.minY < 680, initial: true) { seen = $1 }
+            }
+        }
+    }
+}
 /// Every widget with your own data and look, over a picture of a desktop.
 struct Gallery: View {
     let style: Style, photos: [Photo], version: Int
     @State private var shown = 0          // the photo on show, which changes every few seconds here
+    @State private var awake = true       // false while the window is hidden, covered or on another desktop
     @State private var claude = Claude()
     @State private var screen: ScreenTime? = ScreenTime()
     @State private var day = Day()
@@ -38,7 +52,7 @@ struct Gallery: View {
     }
     private func frame<V: View>(_ name: String, _ wide: Bool, _ v: V) -> some View {
         VStack(spacing: 7) {
-            v.frame(width: wide ? 344 : 164, height: 164).foregroundStyle(.white).clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            OnShow(awake: awake, content: v).frame(width: wide ? 344 : 164, height: 164).foregroundStyle(.white).clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.1)], startPoint: .topLeading, endPoint: .bottomTrailing)))
                 .shadow(color: .black.opacity(0.25), radius: 10, y: 5)
             Text(name).font(.system(size: 11, weight: .medium)).foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 2)
@@ -89,7 +103,11 @@ struct Gallery: View {
                 }.padding(24)
             }
         }
+        .coordinateSpace(name: "gallery")
         .frame(width: 392)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { n in
+            if let w = n.object as? NSWindow, w.title == "My Widgets" { awake = w.occlusionState.contains(.visible) }
+        }
         .background {
             ZStack {
                 LinearGradient(colors: [Color(red: 0.13, green: 0.35, blue: 0.45), Color(red: 0.20, green: 0.18, blue: 0.42), Color(red: 0.62, green: 0.32, blue: 0.36)], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -98,10 +116,10 @@ struct Gallery: View {
             }
         }
         .clipped()
-        .task(id: photos.count) { while photos.count > 1 { try? await Task.sleep(for: .seconds(3)); if Task.isCancelled { break }; shown += 1 } }
+        .task(id: awake ? photos.count : 0) { while awake, photos.count > 1 { try? await Task.sleep(for: .seconds(3)); if Task.isCancelled { break }; shown += 1 } }
         .onReceive(NotificationCenter.default.publisher(for: .timers)) { _ in timers = .load(); top = .load(); fortune = .load(); media = .load() }
         .task(id: style.nextCalendar) { let id = style.nextCalendar; agenda = await Task.detached { Agenda.load(id) }.value }
-        .task { while !Task.isCancelled { system = await System.now(); try? await Task.sleep(for: .seconds(3)) } }
+        .task(id: awake) { while awake, !Task.isCancelled { system = await System.now(); try? await Task.sleep(for: .seconds(3)) } }
         .task(id: style.city) { weather = await Weather.fetch() }
         .task {
             // Reading the logs takes a moment, so not on the main thread.

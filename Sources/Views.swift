@@ -34,15 +34,28 @@ struct Glass: View {
 // MARK: Movement. Everything here is a steady turn, the one thing a widget can do nonstop.
 
 extension View {
-    @ViewBuilder func spin(_ seconds: Double, _ on: Bool) -> some View {
-        if on { _clockHandRotationEffect(.custom(seconds), in: .current, anchor: .center) } else { self }
-    }
+    func spin(_ seconds: Double, _ on: Bool) -> some View { modifier(Spin(seconds: seconds, on: on)) }
     /// The same turn the other way, by mirroring before and after.
     func spinBack(_ seconds: Double, _ on: Bool) -> some View { scaleEffect(x: -1).spin(seconds, on).scaleEffect(x: -1) }
     /// Drifts in a small circle and stays upright.
     func drift(_ radius: CGFloat, _ seconds: Double, _ on: Bool) -> some View {
         spinBack(seconds, on).offset(x: radius).frame(width: 60, height: 60).spin(seconds, on)
     }
+}
+private struct Spin: ViewModifier {
+    let seconds: Double, on: Bool
+    @Environment(\.moving) private var moving
+    func body(content: Content) -> some View {
+        if on && moving { content._clockHandRotationEffect(.custom(seconds), in: .current, anchor: .center) } else { content }
+    }
+}
+/// False for the previews in the app's window that you can't see, because every turn costs power. Always true in a widget.
+private struct Moving: EnvironmentKey { static let defaultValue = true }
+/// True in the app's window, false in a widget.
+private struct Preview: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var moving: Bool { get { self[Moving.self] } set { self[Moving.self] = newValue } }
+    var preview: Bool { get { self[Preview.self] } set { self[Preview.self] = newValue } }
 }
 /// A huge wheel with a wavy rim. Only its top edge shows, so turning it looks like flowing water.
 struct WaterWheel: Shape {
