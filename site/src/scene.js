@@ -1,6 +1,7 @@
 // A dark room. The widgets are slabs of black glass, and they are the only thing giving light.
 import * as THREE from 'three';
 import { planets } from './planets.js';
+import { widgets, draw as sketch, target } from './live/views.js';
 
 const wideW = 3.44, high = 1.64, deep = 0.2, clamp = (v, a, b) => Math.min(Math.max(v, a), b), mix = (a, b, k) => a + (b - a) * k, ease = (k) => k * k * k * (k * (k * 6 - 15) + 10), out = (k) => 1 - (1 - clamp(k, 0, 1)) ** 4;
 const WIDE = new Set(['playing', 'youtube', 'system', 'memory', 'count-flip', 'next', 'pomodoro', 'claude-today', 'fortune', 'timer', 'stopwatch', 'codex-today', 'today', 'claude-code', 'screen-time']), STILL = new Set(['memory', 'count-flip', 'screen-time', 'count-number']);
@@ -19,16 +20,22 @@ export function build(host, still, features) {
   lamp(14, 0.9, 0, 9, 1, 14); lamp(0.8, 9, -9, 2, 3, 7); lamp(0.5, 9, 9, 2, 1, 9); lamp(1.1, 14, 7.5, 5, 9, 0.9); lamp(0.35, 14, 9.6, 5, 9, 0.7); lamp(9, 0.4, 0, -7, 3, 1.2); const pm = new THREE.PMREMGenerator(gl); scene.environment = pm.fromScene(studio, 0.012).texture;
 
   const forms = { wide: shapes(wideW), square: shapes(high) }, films = {}, max = gl.capabilities.getMaxAnisotropy();
-  function film(name) {
+  // The big slabs run the widgets themselves. The small ones around them, and the wall, show films of them.
+  function alive(name) {
+    const w = widgets[name], c = document.createElement('canvas'), k = small ? 2 : 3; c.width = w.w * k; c.height = 164 * k; const x = c.getContext('2d'), map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = max; map.generateMipmaps = true; map.minFilter = THREE.LinearMipmapLinearFilter; const f = { name, live: true, wide: w.w > 200, tone: new THREE.Color('#223'), map, last: -99, rest() {}, again() {} };
+    f.play = () => { const now = performance.now(); if (now - f.last < 30) return; f.last = now; x.setTransform(k, 0, 0, k, 0, 0); sketch(name, x); map.needsUpdate = true; }; f.play(); return f;
+  }
+  function film(name, live) {
+    if (live && widgets[name]) return films[`${name}!`] ??= alive(name);
     if (films[name]) return films[name]; const f = films[name] = { name, wide: WIDE.has(name), lit: 0, tone: new THREE.Color('#223') };
     const set = (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = max; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t; };
     f.still = set(new THREE.TextureLoader().load(`/film/${name}.jpg`, (t) => { const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d'); x.drawImage(t.image, 0, 0, 1, 1); const [r, g, b] = x.getImageData(0, 0, 1, 1).data; f.tone.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace); draw(0); })); f.map = f.still;
     f.play = () => { if (still || STILL.has(name)) return; if (!f.video) { const v = f.video = document.createElement('video'); v.muted = v.loop = v.playsInline = true; v.preload = 'auto'; v.src = `/film/${name}.mp4`; v.addEventListener('playing', () => { f.moving ??= set(new THREE.VideoTexture(v)); f.map = f.moving; }, { once: true }); if (name === 'fortune') v.loop = false; } if (f.video.paused && !f.video.ended) f.video.play().catch(() => {}); };
     f.rest = () => { if (f.video && !f.video.paused) f.video.pause(); }; f.again = () => { if (f.video) { f.video.currentTime = 0; f.video.play().catch(() => {}); } }; return f;
   }
-  const slabs = []; function slab(name) {
+  const slabs = []; function slab(name, live) {
     const g = new THREE.Group(), body = new THREE.Mesh(forms.wide.body, new THREE.MeshPhysicalMaterial({ color: '#030304', roughness: 0.1, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1 })), face = new THREE.Mesh(forms.wide.face, new THREE.MeshPhysicalMaterial({ color: '#000', roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.03, emissive: '#fff', envMapIntensity: 0.55 })); g.add(body, face); scene.add(g);
-    const s = { g, body, face, power: 1, spin: 0, to: 0, next: null, alpha: 1, show(f) { s.film = f; const k = forms[f.wide ? 'wide' : 'square']; body.geometry = k.body; face.geometry = k.face; s.w = k.w; } }; s.show(film(name)); body.userData.slab = face.userData.slab = s; slabs.push(s); return s;
+    const s = { g, body, face, power: 1, spin: 0, to: 0, next: null, alpha: 1, show(f) { s.film = f; const k = forms[f.wide ? 'wide' : 'square']; body.geometry = k.body; face.geometry = k.face; s.w = k.w; } }; s.show(film(name, live)); body.userData.slab = face.userData.slab = s; slabs.push(s); return s;
   }
 
   // The floor is polished black stone. It reflects each slab, sharp where it nearly touches and softer further away.
@@ -45,7 +52,7 @@ export function build(host, still, features) {
   const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1); blank.needsUpdate = true;
 
   // First picture: the main slab with the others behind it. After that, one at a time.
-  const main = features.map((f) => slab(f)), extra = (small ? [['weather', -0.6, 1.2, 0, 0.12], ['orbital', 0.6, 1.2, 0, -0.12]] : [['weather', -2.78, 0, -0.15, 0.26], ['orbital', 2.78, 0, -0.15, -0.26], ['next', -5.25, 0, -1.15, 0.46], ['system', 5.25, 0, -1.15, -0.46], ['clock', -7.6, 0, -2.7, 0.6], ['count-flower', 7.6, 0, -2.7, -0.6]]).map(([n, x, y, z, r]) => Object.assign(slab(n), { at: [x, y, z, r] }));
+  const main = features.map((f) => slab(f, true)), extra = (small ? [['weather', -0.6, 1.2, 0, 0.12], ['orbital', 0.6, 1.2, 0, -0.12]] : [['weather', -2.78, 0, -0.15, 0.26], ['orbital', 2.78, 0, -0.15, -0.26], ['next', -5.25, 0, -1.15, 0.46], ['system', 5.25, 0, -1.15, -0.46], ['clock', -7.6, 0, -2.7, 0.6], ['count-flower', 7.6, 0, -2.7, -0.6]]).map(([n, x, y, z, r]) => Object.assign(slab(n), { at: [x, y, z, r] }));
   const sky = planets(), home = main[features.indexOf('orbital-bare')]; home.g.add(sky.group);
   // The last stop: every widget on one curved wall around you, with room for the words in the middle.
   const wall = [], shown = ['claude-today', 'clock', 'next', 'weather-snow', 'system', 'month', 'playing', 'count-tide', 'youtube', 'storage', 'pomodoro', 'count-moon', 'timer', 'weather', 'count-flip', 'battery', 'codex-today', 'count-beads', 'stopwatch', 'orbital', 'today', 'cookie', 'screen-time', 'count-flower', 'claude-code', 'weather-rain'];
@@ -82,8 +89,8 @@ export function build(host, still, features) {
   const ray = new THREE.Raycaster();
   const api = {
     go(v) { want = clamp(v, 0, features.length + 1); if (still) draw(0); }, jump(v) { want = p = clamp(v, 0, features.length + 1); }, aim(a, b) { if (!still) aim = [a, b]; }, pull(v) { held = v; }, count: features.length,
-    hit(e) { const r = gl.domElement.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), cam); const s = ray.intersectObjects(main.map((m) => m.face).filter((m) => m.parent.visible))[0]?.object.userData.slab; return s ? main.indexOf(s) : -1; },
-    swap(k, name) { const s = main[k]; s.next = film(name); s.next.play(); s.to += Math.PI * 2; if (still) draw(0); }, year: () => sky.year(),
+    hit(e) { const r = gl.domElement.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), cam); const h = ray.intersectObjects(main.map((m) => m.face).filter((m) => m.parent.visible))[0], s = h?.object.userData.slab; if (!s) return null; const f = s.film, x = h.uv.x * s.w * 100, y = (1 - h.uv.y) * 164; return { k: main.indexOf(s), name: f.live ? f.name : null, x, y, button: f.live && target(f.name, x, y) }; },
+    swap(k, name) { const s = main[k]; s.next = film(name, true); s.next.play(); s.to += Math.PI * 2; if (still) draw(0); }, year: () => sky.year(),
     run(v) { if (v === on) return; on = v; if (on && !still) { last = performance.now(); requestAnimationFrame(loop); } else if (!on) for (const f of Object.values(films)) f.rest(); },
   };
   size(); addEventListener('resize', size); if (!still) requestAnimationFrame(loop); return api;
