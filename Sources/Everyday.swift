@@ -58,33 +58,6 @@ struct MonthView: View {
     }
 }
 
-/// A flower with a petal for each day left. It slowly turns, and loses one every night.
-struct CountdownView: View {
-    let name: String?, date: Date?, now: Date, on: Bool
-    var body: some View {
-        if let date {
-            let c = Calendar.current, days = c.dateComponents([.day], from: c.startOfDay(for: now), to: c.startOfDay(for: date)).day ?? 0
-            let petals = min(max(days, 0), 150), inner = 27.0, outer = 48.0, space = outer * outer - inner * inner, size = min(9, 1.25 * (space / Double(max(petals, 1))).squareRoot())
-            VStack(spacing: 0) {
-                ZStack {
-                    ZStack { ForEach(0..<petals, id: \.self) { i in
-                        // Each petal a golden angle after the last, as in a sunflower.
-                        let share = (Double(i) + 0.5) / Double(petals), far = (inner * inner + space * share).squareRoot() - size * 0.2, angle = Double(i) * 137.508
-                        Capsule().fill(share < 0.34 ? yellow : share < 0.67 ? orange : alarm).frame(width: size * 0.72, height: size * 1.1).offset(y: -far).rotationEffect(.degrees(angle))
-                    } }.frame(width: 96, height: 96).spin(80, on)
-                    VStack(spacing: -3) {
-                        Text(days == 0 ? "Now" : "\(abs(days))").font(figure(days == 0 ? 17 : abs(days) > 99 ? 17 : 22, .bold)).monospacedDigit()
-                        if days != 0 { Text(days < 0 ? "ago" : days == 1 ? "day" : "days").font(.system(size: 9, weight: .medium)).foregroundStyle(soft) }
-                    }
-                }.frame(width: 96, height: 98)
-                Spacer(minLength: 0)
-                Text(name.flatMap { $0.isEmpty ? nil : $0 } ?? "Countdown").font(.system(size: 13, weight: .semibold))
-                Text(date.formatted(.dateTime.weekday().day().month())).font(.system(size: 11)).foregroundStyle(soft)
-            }.lineLimit(1).frame(maxWidth: .infinity)
-        } else { Empty(title: "No date yet", line: "Open My Widgets and choose one.") }
-    }
-}
-
 struct Storage {
     var free: Int64 = 182_000_000_000, total: Int64 = 494_000_000_000
     var used: Double { total > 0 ? 1 - Double(free) / Double(total) : 0 }

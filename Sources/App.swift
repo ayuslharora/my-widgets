@@ -1,5 +1,6 @@
 import CoreBluetooth
 import EventKit
+import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
 import UserNotifications
@@ -26,6 +27,10 @@ struct Gallery: View {
     @State private var codex: Codex? = Codex()
     @State private var agenda = Agenda()
     @State private var weeks = Codex()
+    @State private var system = System()
+    @State private var top = Top.load()
+    @State private var media = Media.load()
+    @State private var fortune = Fortune.load()
     @State private var timers = Timers.load()
     init(_ style: Style, _ photos: [Photo], _ version: Int) { self.style = style; self.photos = photos; self.version = version }
     private func card<V: View>(_ name: String, _ wide: Bool = false, @ViewBuilder _ v: () -> V) -> some View {
@@ -47,7 +52,7 @@ struct Gallery: View {
                     card("Today", true) { TodayView(day: day, now: now, on: on) }
                     if !photos.isEmpty, case let photo = photos[shown % photos.count], let image = NSImage(contentsOf: photo.file(.wide)) {
                         frame("Photo", true, PhotoCard(id: "\(photo.id)\(version)", image: image, change: style.photoChange.flatMap(PhotoChange.init) ?? .fade))
-                    }
+                    } else { card("Photo", true) { Empty(title: "No photos yet", line: "Add some in the settings, and they take turns here.") } }
                     HStack(spacing: 16) {
                         card("Battery") { BatteryView(b: battery, on: on) }
                         if style.city == nil { card("Weather") { Empty(title: "No city yet", line: "Choose one in the settings.") } }
@@ -55,18 +60,32 @@ struct Gallery: View {
                     }
                     card("Claude Today", true) { ClaudeView(c: claude, now: now, on: on) }
                     card("Next Up", true) { AgendaView(a: agenda, now: now, on: on) }
+                    frame("Now Playing, long", true, MediaView(m: media, now: now, on: on, wide: true).background(Glass(style: style)))
+                    HStack(spacing: 16) { frame("Now Playing", false, MediaView(m: media, now: now, on: on, wide: false).background(Glass(style: style))); card("Storage") { StorageView(s: storage, on: on) } }
+                    card("System", true) { SystemView(s: system, on: on, top: top) }
                     card("Codex Today", true) { ClaudeView(c: codex?.today ?? Claude(projects: [], total: 0, limit: nil), now: now, on: on, title: "Codex today", robot: true) }
                     card("Pomodoro", true) { PomodoroView(t: timers, now: now, on: on) }
                     card("Timer", true) { TimerView(t: timers, now: now, on: on) }
                     card("Stopwatch", true) { StopwatchView(t: timers, now: now, on: on) }
                     HStack(spacing: 16) { card("Clock") { ClockView(now: now, on: on) }; card("Month") { MonthView(now: now, on: on) } }
+                    HStack(spacing: 16) {
+                        frame("Orbital", false, OrbitView(now: now, on: on).background(Glass(style: style)))
+                        Link(destination: URL(string: "mywidgets://fortune/tap")!) { card("Fortune Cookie") { CookieView(f: fortune, now: now, on: on, wide: false) } }.buttonStyle(.plain)
+                    }
                     card("Claude Code", true) { CodexView(c: weeks, now: now, on: on, title: "Claude Code", tint: clay) }
                     card("Codex", true) { CodexView(c: codex, now: now, on: on) }
                     card("Screen Time", true) { ScreenTimeView(t: screen, now: now, on: on) }
                     #if INTERNSHIPS
                     card("Internships", true) { InternshipsView(i: Internships.load(), on: on) }
                     #endif
-                    HStack(spacing: 16) { card("Countdown") { CountdownView(name: style.countName, date: style.countDate, now: now, on: on) }; card("Storage") { StorageView(s: storage, on: on) } }
+                    frame("Countdown, long", true, CountdownView(style: style, now: now, on: on, wide: true).background(CountdownBack(style: style)))
+                    // Every design of the countdown, so you can see them at full size.
+                    ForEach([0, 2, 4], id: \.self) { row in
+                        HStack(spacing: 16) { ForEach(CountLook.allCases[row..<row + 2], id: \.self) { look in
+                            let s = { var s = style; s.countLook = look.rawValue; return s }()
+                            frame("Countdown, \(look.name)", false, CountdownView(style: s, now: now, on: on).background(CountdownBack(style: s)))
+                        } }
+                    }
                 }.padding(24)
             }
         }
@@ -80,8 +99,9 @@ struct Gallery: View {
         }
         .clipped()
         .task(id: photos.count) { while photos.count > 1 { try? await Task.sleep(for: .seconds(3)); if Task.isCancelled { break }; shown += 1 } }
-        .onReceive(NotificationCenter.default.publisher(for: .timers)) { _ in timers = .load() }
+        .onReceive(NotificationCenter.default.publisher(for: .timers)) { _ in timers = .load(); top = .load(); fortune = .load(); media = .load() }
         .task(id: style.nextCalendar) { let id = style.nextCalendar; agenda = await Task.detached { Agenda.load(id) }.value }
+        .task { while !Task.isCancelled { system = await System.now(); try? await Task.sleep(for: .seconds(3)) } }
         .task(id: style.city) { weather = await Weather.fetch() }
         .task {
             // Reading the logs takes a moment, so not on the main thread.
@@ -100,12 +120,17 @@ struct Settings: View {
     @State private var cityText = ""
     @State private var cities: [City] = []
     @State private var cityNote = ""
+    @State private var login = false
     private var calendars: [EKCalendar] { ask.calendar == .fullAccess ? EKEventStore().calendars(for: .event).sorted { ($0.source.title, $0.title) < ($1.source.title, $1.title) } : [] }
     private func name(_ c: EKCalendar) -> String { c.source.title.isEmpty || c.source.title == c.title ? c.title : "\(c.title) (\(c.source.title))" }
     @State private var timers = Timers.load()
     func set(_ change: (inout Timers) -> Void) {
         var t = Timers.load(); change(&t); try? t.save(); timers = t
         NotificationCenter.default.post(name: .timers, object: nil); WidgetCenter.shared.reloadTimelines(ofKind: "pomodoro")
+    }
+    /// A small preview of a design, with your own name, colour and icon.
+    private func sample(_ look: CountLook) -> Style {
+        var s = style; s.countLook = look.rawValue; return s
     }
     func apply() { style.save(); WidgetCenter.shared.reloadAllTimelines() }
     func add() {
@@ -160,6 +185,7 @@ struct Settings: View {
                     Slider(value: Binding { style.black } set: { style.darkness = $0 }, in: 0...1) { if !$0 { apply() } }.labelsHidden()
                     Text("\(Int(((style.black) * 100).rounded()))%").monospacedDigit().frame(width: 42, alignment: .trailing)
                 }
+                LabeledContent("Colour") { Paints(hex: $style.tint, none: "Clear glass") }
                 Toggle("Animations", isOn: $style.motion)
             }
             Section("Photos") {
@@ -217,8 +243,26 @@ struct Settings: View {
             }
             Section("Countdown") {
                 TextField("Name", text: Binding { style.countName ?? "" } set: { style.countName = $0 }, prompt: Text("Birthday")).onSubmit(apply)
-                if style.countDate == nil { LabeledContent("Date") { Button("Choose…") { style.countDate = Calendar.current.date(byAdding: .day, value: 30, to: .now); apply() } } }
-                else { DatePicker("Date", selection: Binding { style.countDate ?? .now } set: { style.countDate = $0; apply() }, displayedComponents: .date) }
+                if style.countDate == nil { LabeledContent("Date") { Text("New Year, until you choose").foregroundStyle(.secondary); Button("Choose…") { style.countFrom = .now; style.countDate = Calendar.current.date(byAdding: .day, value: 30, to: .now); apply() } } }
+                else { DatePicker("Date", selection: Binding { style.countDate ?? .now } set: { style.countFrom = .now; style.countDate = $0; apply() }, displayedComponents: .date) }
+                HStack(spacing: 2) {
+                    ForEach(CountLook.allCases, id: \.self) { look in
+                        let mine = (style.countLook ?? "flower") == look.rawValue
+                        Button { style.countLook = look.rawValue; apply() } label: {
+                            VStack(spacing: 4) {
+                                CountdownView(style: sample(look), now: .now, on: false).frame(width: 164, height: 164).background(CountdownBack(style: sample(look))).clipShape(RoundedRectangle(cornerRadius: 26)).scaleEffect(0.28).frame(width: 46, height: 46)
+                                    .overlay(RoundedRectangle(cornerRadius: 7.5).strokeBorder(mine ? Color.accentColor : .white.opacity(0.15), lineWidth: mine ? 2.5 : 1))
+                                Text(look.name).font(.system(size: 10)).foregroundStyle(mine ? .primary : .secondary)
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel("\(look.name) design").accessibilityAddTraits(mine ? .isSelected : [])
+                    }
+                }.frame(maxWidth: .infinity)
+                LabeledContent("Colour") { Paints(hex: $style.countTint, none: "Same as the others") }
+                LabeledContent("Icon") {
+                    Menu { ForEach(countIcons, id: \.self) { i in Button { style.countIcon = i; apply() } label: { if i.isEmpty { Text("None") } else { Image(systemName: i) } } } } label: {
+                        if let i = style.countIcon, !i.isEmpty { Image(systemName: i) } else { Text("None") }
+                    }.fixedSize()
+                }
             }
             Section("Pomodoro") {
                 Stepper("Focus: \(timers.focus) minutes", value: Binding { timers.focus } set: { n in set { $0.focus = n } }, in: 5...90, step: 5)
@@ -233,6 +277,10 @@ struct Settings: View {
                 LabeledContent("Calendar, for Today and Next Up") {
                     if ask.calendar == .fullAccess { Text("Allowed") } else if ask.calendar == .notDetermined { Button("Allow…") { ask.askCalendar() } } else { Text("Off in System Settings") }
                 }
+                Toggle(isOn: Binding { SMAppService.mainApp.status == .enabled } set: { on in
+                    do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch { problem = "macOS didn't allow that. Try Login Items in System Settings." }
+                    login.toggle()
+                }) { Text("Open quietly at login"); Text("Keeps Now Playing up to date after a restart.").id(login) }
                 LabeledContent("Bluetooth, for headphones") {
                     if ask.bluetooth == .allowedAlways { Text("Allowed") } else if ask.bluetooth == .notDetermined { Button("Allow…") { ask.askBluetooth() } } else { Text("Off in System Settings") }
                 }
@@ -241,6 +289,12 @@ struct Settings: View {
         .formStyle(.grouped).frame(width: 400, height: 680)
         .sheet(item: $editing) { e in PhotoEditor(image: e.image, crops: e.crops) { crops in editing = nil; if let crops { store(e.photo, e.image, crops) } } }
         .onChange(of: style.motion) { apply() }
+        // The colour panel sends a colour for every move of the mouse, so wait until it rests.
+        .task(id: [style.tint, style.countTint]) {
+            try? await Task.sleep(for: .milliseconds(400))
+            let saved = Style.load()
+            if !Task.isCancelled, saved.tint != style.tint || saved.countTint != style.countTint { apply() }
+        }
         .onChange(of: style.countName) { style.save() }
     }
 }
@@ -264,8 +318,8 @@ enum Bell {
 }
 extension Notification.Name { static let timers = Notification.Name("timers") }
 
-@main final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
-    private var window: NSWindow?, quiet = false
+@main @MainActor final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
+    private var window: NSWindow?, quiet = false, busy = 0, taps = 0
     static func main() {
         let app = NSApplication.shared, d = Delegate()
         app.delegate = d
@@ -274,17 +328,42 @@ extension Notification.Name { static let timers = Notification.Name("timers") }
     /// A tap on a timer in a widget. No window: change it and leave.
     func application(_ a: NSApplication, open urls: [URL]) {
         quiet = true
+        // Which apps use the most, and the cookie.
+        for u in urls where u.scheme == "mywidgets" && ["system", "fortune", "media"].contains(u.host()) {
+            if u.host() == "media" { Player.shared.press(u.lastPathComponent) }
+            else if u.host() == "fortune" { var f = Fortune.load(); f.tap(.now); try? f.save(); tell("fortune") }
+            else if let part = Top.Part(rawValue: u.lastPathComponent) { busy += 1; Task { let top = await Top.read(part); try? top.save(); tell("system"); busy -= 1 } }
+            else { Top.clear(); tell("system") }
+        }
         var t = Timers.load()
         for u in urls where u.scheme == "mywidgets" { t.apply(u, .now) }
         try? t.save()
         for kind in ["pomodoro", "timer", "stopwatch"] { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
         NotificationCenter.default.post(name: .timers, object: nil)
-        let leave = { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if self.window == nil { NSApp.terminate(nil) } } }
+        let leave = { self.leaveSoon() }
         // Asks once, at the first start, and waits for the answer.
         if t.pomodoro.going || t.timer.going { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in DispatchQueue.main.async { Bell.set(t); leave() } } }
         else { Bell.set(t); leave() }
     }
+    /// Quits a little after the last tap, unless the Now Playing widget is on screen and needs following.
+    private func leaveSoon() {
+        taps += 1; let mine = taps
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            guard self.window == nil, mine == self.taps else { return }
+            if self.busy > 0 { return self.leaveSoon() }
+            WidgetCenter.shared.getCurrentConfigurations { r in
+                let playing = (try? r.get())?.contains { $0.kind == "media" } ?? false
+                Task { @MainActor in
+                    guard self.window == nil, mine == self.taps else { return }
+                    if playing { Player.shared.start(); DispatchQueue.main.asyncAfter(deadline: .now() + 600) { if mine == self.taps { self.leaveSoon() } } } else { NSApp.terminate(nil) }
+                }
+            }
+        }
+    }
+    private func tell(_ kind: String) { WidgetCenter.shared.reloadTimelines(ofKind: kind); NotificationCenter.default.post(name: .timers, object: nil) }
     func applicationDidFinishLaunching(_ n: Notification) {
+        // Opened by macOS at login: follow the music, without a window.
+        if NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem { quiet = true; leaveSoon() }
         UNUserNotificationCenter.current().delegate = self
         // A link arrives just before or after this.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { if !self.quiet { self.show() } }
@@ -297,12 +376,12 @@ extension Notification.Name { static let timers = Notification.Name("timers") }
             let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
             w.title = "My Widgets"; w.isReleasedWhenClosed = false; w.appearance = NSAppearance(named: .darkAqua); w.delegate = self
             w.contentView = NSHostingView(rootView: Settings()); w.setContentSize(NSSize(width: 793, height: 680)); w.center()
-            window = w
+            window = w; Player.shared.start()
             WidgetCenter.shared.reloadAllTimelines()
         }
         window?.makeKeyAndOrderFront(nil); NSApp.activate()
     }
-    func windowWillClose(_ n: Notification) { WidgetCenter.shared.reloadAllTimelines(); NSApp.terminate(nil) }
+    func windowWillClose(_ n: Notification) { WidgetCenter.shared.reloadAllTimelines(); window = nil; NSApp.setActivationPolicy(.accessory); leaveSoon() }
     func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .sound] }
     private func menu() {
         let bar = NSMenu()
@@ -314,5 +393,23 @@ extension Notification.Name { static let timers = Notification.Name("timers") }
         add("Edit", [("Undo", Selector(("undo:")), "z"), ("Cut", #selector(NSText.cut(_:)), "x"), ("Copy", #selector(NSText.copy(_:)), "c"), ("Paste", #selector(NSText.paste(_:)), "v"), ("Select All", #selector(NSText.selectAll(_:)), "a")])
         add("Window", [("Close", #selector(NSWindow.performClose(_:)), "w"), ("Minimise", #selector(NSWindow.performMiniaturize(_:)), "m")])
         NSApp.mainMenu = bar
+    }
+}
+
+/// Ready-made colours in a row, no colour at the front, and any other at the end.
+struct Paints: View {
+    @Binding var hex: String?
+    let none: String
+    var body: some View {
+        HStack(spacing: 5) {
+            dot(nil, none) { ZStack { Circle().fill(.gray.opacity(0.25)); Image(systemName: "circle.slash").font(.system(size: 10)).foregroundStyle(.secondary) } }
+            ForEach(paints, id: \.hex) { p in dot(p.hex, p.name) { Circle().fill(Color(hex: p.hex) ?? .gray) } }
+            ColorPicker("Another colour", selection: Binding { Color(hex: hex) ?? .gray } set: { hex = $0.hex }, supportsOpacity: false).labelsHidden().scaleEffect(0.75).frame(width: 30).help("Another colour")
+        }
+    }
+    private func dot<V: View>(_ value: String?, _ name: String, @ViewBuilder _ look: () -> V) -> some View {
+        Button { hex = value } label: {
+            look().frame(width: 15, height: 15).overlay(Circle().strokeBorder(.white.opacity(0.2), lineWidth: 0.5)).padding(2).overlay(Circle().strokeBorder(hex == value ? Color.accentColor : .clear, lineWidth: 2))
+        }.buttonStyle(.plain).help(name).accessibilityLabel(name).accessibilityAddTraits(hex == value ? .isSelected : [])
     }
 }

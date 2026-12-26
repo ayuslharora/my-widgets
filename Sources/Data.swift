@@ -21,6 +21,9 @@ struct Style: Codable, Equatable {
     var nextCalendar: String?   // events only from this calendar, or from this account as "source:" and its id
     var city: City?
     var countName: String?, countDate: Date?
+    var countFrom: Date?        // the day the countdown began, so a design can show how far along it is
+    var countLook: String?, countTint: String?, countIcon: String?   // a CountLook, a colour such as "2F7F7A", a symbol
+    var tint: String?           // the colour of the glass
     static func load() -> Style {
         (try? JSONDecoder().decode(Style.self, from: Data(contentsOf: settings.appendingPathComponent("style.json")))) ?? Style()
     }

@@ -112,8 +112,9 @@ struct Days: TimelineProvider {
     func placeholder(in c: Context) -> Tick<Void> { tick(.now) }
     func getSnapshot(in c: Context, completion: @escaping (Tick<Void>) -> Void) { completion(tick(.now)) }
     func getTimeline(in c: Context, completion: @escaping (Timeline<Tick<Void>>) -> Void) {
-        let start = Calendar.current.startOfDay(for: .now)
-        completion(Timeline(entries: [tick(.now)] + (1...3).map { tick(Calendar.current.date(byAdding: .day, value: $0, to: start)!) }, policy: .atEnd))
+        // The flip clock shows minutes, so it gets an entry for each one. The others change on the hour or at midnight.
+        let start = Calendar.current.startOfDay(for: .now), flips = Style.load().countLook == CountLook.flip.rawValue, step = flips ? 60.0 : 3600, passed = Int(Date.now.timeIntervalSince(start) / step)
+        completion(Timeline(entries: [tick(.now)] + (1...(flips ? 180 : 30)).map { tick(start.addingTimeInterval(Double(passed + $0) * step)) }, policy: .atEnd))
     }
 }
 struct ClockWidget: Widget {
@@ -128,10 +129,15 @@ struct MonthWidget: Widget {
             .configurationDisplayName("Month").description("A bead for each day of the month.").supportedFamilies([.systemSmall]).glass()
     }
 }
+private struct CountdownCard: View {
+    @Environment(\.widgetFamily) private var family
+    let tick: Tick<Void>
+    var body: some View { CountdownView(style: tick.style, now: tick.date, on: tick.style.motion, wide: family == .systemMedium).containerBackground(for: .widget) { CountdownBack(style: tick.style) } }
+}
 struct CountdownWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "countdown", provider: Days()) { CountdownView(name: $0.style.countName, date: $0.style.countDate, now: $0.date, on: $0.style.motion).card($0.style) }
-            .configurationDisplayName("Countdown").description("A flower with a petal for each day left.").supportedFamilies([.systemSmall]).glass()
+        StaticConfiguration(kind: "countdown", provider: Days()) { CountdownCard(tick: $0) }
+            .configurationDisplayName("Countdown").description("The days until a date, in the design and colour you choose.").supportedFamilies([.systemSmall, .systemMedium]).contentMarginsDisabled().glass()
     }
 }
 struct StorageWidget: Widget {
@@ -194,8 +200,45 @@ struct AgendaWidget: Widget {
             .configurationDisplayName("Next Up").description("Your coming events, also from Google Calendar.").supportedFamilies([.systemMedium]).glass()
     }
 }
+struct OrbitWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "orbital", provider: Feed(sample: true, minutes: 1440, step: 21600) { true }) { OrbitView(now: $0.date, on: $0.style.motion).card($0.style) }
+            .configurationDisplayName("Orbital").description("The planets around the sun, where they really are today.").supportedFamilies([.systemSmall, .systemLarge]).contentMarginsDisabled().glass()
+    }
+}
+/// The size is only known inside a widget's view.
+private struct CookieCard: View {
+    @Environment(\.widgetFamily) private var family
+    let tick: Tick<Fortune>
+    var body: some View { CookieView(f: tick.value, now: tick.date, on: tick.style.motion, wide: family == .systemMedium).widgetURL(URL(string: "mywidgets://fortune/tap")) }
+}
+struct CookieWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "fortune", provider: Feed(sample: Fortune(), minutes: 720, step: 900) { Fortune.load() }) { CookieCard(tick: $0).card($0.style) }
+            .configurationDisplayName("Fortune Cookie").description("Tap to break it and read your fortune.").supportedFamilies([.systemSmall, .systemMedium]).glass()
+    }
+}
+private struct MediaCard: View {
+    @Environment(\.widgetFamily) private var family
+    let tick: Tick<Media?>
+    var body: some View { MediaView(m: tick.value, now: tick.date, on: tick.style.motion, wide: family != .systemSmall, tall: family == .systemLarge).foregroundStyle(.white).containerBackground(for: .widget) { Glass(style: tick.style) } }
+}
+struct MediaWidget: Widget {
+    var body: some WidgetConfiguration {
+        // The app sends every change, so the hourly look is only a spare.
+        StaticConfiguration(kind: "media", provider: Feed<Media?>(sample: Media(title: "Your music", artist: "From any app", rate: 1, duration: 214, elapsed: 61), minutes: 60, step: 3600) { Media.load() }) { MediaCard(tick: $0) }
+            .configurationDisplayName("Now Playing").description("What is playing in any app, with its cover and controls. The large one lists your other YouTube videos.").supportedFamilies([.systemSmall, .systemMedium, .systemLarge]).contentMarginsDisabled().glass()
+    }
+}
+struct SystemWidget: Widget {
+    var body: some WidgetConfiguration {
+        // macOS decides how often a widget may read again, every few minutes at best. A tap reads at once.
+        StaticConfiguration(kind: "system", provider: Feed(sample: System(), minutes: 5) { await System.now() }) { SystemView(s: $0.value, on: $0.style.motion, top: Top.load($0.date)).widgetURL(URL(string: "mywidgets://system/refresh")).card($0.style) }
+            .configurationDisplayName("System").description("Processor, graphics, memory and heat. Tap a tube to see which apps use the most.").supportedFamilies([.systemMedium]).glass()
+    }
+}
 struct Clocks: WidgetBundle {
-    var body: some Widget { PomodoroWidget(); TimerWidget(); StopwatchWidget(); CodexTodayWidget(); AgendaWidget() }
+    var body: some Widget { PomodoroWidget(); TimerWidget(); StopwatchWidget(); CodexTodayWidget(); AgendaWidget(); OrbitWidget(); SystemWidget(); CookieWidget(); MediaWidget() }
 }
 struct ClaudeWeeksWidget: Widget {
     var body: some WidgetConfiguration {

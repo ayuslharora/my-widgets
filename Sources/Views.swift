@@ -23,6 +23,8 @@ struct Glass: View {
                 Rectangle().fill(.ultraThinMaterial).environment(\.colorScheme, .light).opacity(blur * 0.72)
             }
             Color.black.opacity(style.black)
+            // Kept dark enough for white words.
+            if let c = Color(hex: style.tint) { c.opacity(0.62); Color.black.opacity(max(c.brightness - 0.35, 0) * 0.9) }
             // Light falling on the top left corner of the glass.
             RadialGradient(colors: [.white.opacity(0.13), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
         }
