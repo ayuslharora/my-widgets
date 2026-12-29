@@ -63,6 +63,7 @@ struct Gallery: View {
             TimelineView(.periodic(from: .now, by: 10)) { time in
                 let now = time.date, on = style.motion
                 VStack(spacing: 18) {
+                    if #available(macOS 14.4, *) { VolumePreview() }
                     card("Today", true) { TodayView(day: day, now: now, on: on) }
                     if !photos.isEmpty, case let photo = photos[shown % photos.count], let image = NSImage(contentsOf: photo.file(.wide)) {
                         frame("Photo", true, PhotoCard(id: "\(photo.id)\(version)", image: image, change: style.photoChange.flatMap(PhotoChange.init) ?? .fade))
@@ -134,6 +135,7 @@ struct Gallery: View {
     }
 }
 struct Settings: View {
+    @AppStorage("volumeMenu") private var volumeMenu = true
     @State private var style = Style.load()
     @State private var photos = Photo.all()
     @State private var version = 0        // goes up when a crop changes, so its small picture is read again
@@ -198,6 +200,12 @@ struct Settings: View {
                     Text("Put them on your Mac").font(.headline)
                     Text("Right-click the desktop, choose Edit Widgets and search for My Widgets. For the side panel, click the date in the menu bar first.").foregroundStyle(.secondary)
                 }.padding(.vertical, 2)
+            }
+            if #available(macOS 14.4, *) {
+                Section("Volume") {
+                    Toggle(isOn: $volumeMenu) { Text("App volume in the menu bar"); Text("A slider for every app that plays sound. My Widgets stays open for it.") }
+                        .onChange(of: volumeMenu) { (NSApp.delegate as? Delegate)?.volumeMenu() }
+                }
             }
             Section("Look") {
                 LabeledContent("Blur") {
@@ -342,7 +350,8 @@ enum Bell {
 extension Notification.Name { static let timers = Notification.Name("timers") }
 
 @main @MainActor final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
-    private var window: NSWindow?, quiet = false, busy = 0, taps = 0
+    private var window: NSWindow?, quiet = false, busy = 0, taps = 0, sound: AnyObject?
+    static var volumeOn: Bool { UserDefaults.standard.object(forKey: "volumeMenu") as? Bool ?? true }
     static func main() {
         let app = NSApplication.shared, d = Delegate()
         app.delegate = d
@@ -378,16 +387,23 @@ extension Notification.Name { static let timers = Notification.Name("timers") }
                 let playing = (try? r.get())?.contains { $0.kind == "media" } ?? false
                 Task { @MainActor in
                     guard self.window == nil, mine == self.taps else { return }
-                    if playing { Player.shared.start(); DispatchQueue.main.asyncAfter(deadline: .now() + 600) { if mine == self.taps { self.leaveSoon() } } } else { NSApp.terminate(nil) }
+                    if playing { Player.shared.start(); DispatchQueue.main.asyncAfter(deadline: .now() + 600) { if mine == self.taps { self.leaveSoon() } } } else if !Self.volumeOn { NSApp.terminate(nil) }
                 }
             }
         }
+    }
+    /// Puts the speaker in the menu bar, or takes it away, as chosen.
+    func volumeMenu() {
+        guard #available(macOS 14.4, *) else { return }
+        if Self.volumeOn { if sound == nil { sound = VolumeMenu { [weak self] in self?.show() } } }
+        else { (sound as? VolumeMenu)?.remove(); sound = nil }
     }
     private func tell(_ kind: String) { WidgetCenter.shared.reloadTimelines(ofKind: kind); NotificationCenter.default.post(name: .timers, object: nil) }
     func applicationDidFinishLaunching(_ n: Notification) {
         // Opened by macOS at login: follow the music, without a window.
         if NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem { quiet = true; leaveSoon() }
         UNUserNotificationCenter.current().delegate = self
+        volumeMenu()
         // A link arrives just before or after this.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { if !self.quiet { self.show() } }
     }
