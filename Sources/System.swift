@@ -140,13 +140,13 @@ struct TopView: View {
 private struct Tube: View {
     let share: Double, color: Color, on: Bool
     var body: some View {
-        let shape = UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 13, bottomTrailingRadius: 13, topTrailingRadius: 3), wheel: CGFloat = 420, busy = min(max(share, 0), 1)
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 13, bottomTrailingRadius: 13, topTrailingRadius: 3), wheel: CGFloat = 220, busy = min(max(share, 0), 1)
         GeometryReader { g in
             let top = g.size.height * (1 - 0.06 - 0.86 * busy)
             ZStack(alignment: .topLeading) {
                 Color.white.opacity(0.09)
-                WaterWheel(waves: 52, height: 2.2).fill(color.opacity(0.45)).frame(width: wheel, height: wheel).spinBack(150 - 90 * busy, on).position(x: g.size.width / 2, y: top + wheel / 2 - 3)
-                WaterWheel(waves: 44, height: 1.8).fill(color).frame(width: wheel, height: wheel).spin(120 - 80 * busy, on).position(x: g.size.width / 2, y: top + wheel / 2)
+                WaterWheel(waves: 27, height: 2.2).fill(color.opacity(0.45)).frame(width: wheel, height: wheel).spinBack(min(78 - 47 * busy, 60), on).position(x: g.size.width / 2, y: top + wheel / 2 - 3)
+                WaterWheel(waves: 23, height: 1.8).fill(color).frame(width: wheel, height: wheel).spin(min(63 - 42 * busy, 60), on).position(x: g.size.width / 2, y: top + wheel / 2)
                 LinearGradient(colors: [.clear, .black.opacity(0.28)], startPoint: .top, endPoint: .bottom)
                 // Marks at each quarter, and light along the glass.
                 VStack(spacing: 0) { ForEach(0..<3, id: \.self) { _ in Spacer(); Capsule().fill(.white.opacity(0.4)).frame(width: 5, height: 1) }; Spacer() }.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 2)

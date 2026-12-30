@@ -46,7 +46,14 @@ private struct Spin: ViewModifier {
     let seconds: Double, on: Bool
     @Environment(\.moving) private var moving
     func body(content: Content) -> some View {
-        if on && moving { content._clockHandRotationEffect(.custom(seconds), in: .current, anchor: .center) } else { content }
+        if !on || !moving { content }
+        else if seconds <= 60 { content._clockHandRotationEffect(.custom(seconds), in: .current, anchor: .center) }
+        else {
+            // macOS draws a turn slower than a minute again for every frame, which kept Notification Center busy and made it
+            // open late. Two quick turns against each other cost next to nothing, and what is left of them is the slow one.
+            content._clockHandRotationEffect(.custom(20), in: .current, anchor: .center)
+                .scaleEffect(x: -1)._clockHandRotationEffect(.custom(1 / (1 / 20 - 1 / seconds)), in: .current, anchor: .center).scaleEffect(x: -1)
+        }
     }
 }
 /// False for the previews in the app's window that you can't see, because every turn costs power. Always true in a widget.
@@ -99,11 +106,11 @@ struct Comet: View {
 struct BatteryView: View {
     let b: Battery, on: Bool
     var body: some View {
-        let water = b.plugged || b.level > 40 ? mint : b.level > 20 ? yellow : alarm, top = 58 * (1 - CGFloat(b.level) / 100), wheel: CGFloat = 640
+        let water = b.plugged || b.level > 40 ? mint : b.level > 20 ? yellow : alarm, top = 58 * (1 - CGFloat(b.level) / 100), wheel: CGFloat = 400
         VStack(spacing: 0) {
             ZStack {
                 Color.white.opacity(0.1)
-                WaterWheel(waves: 36, height: 3.5).fill(water.opacity(0.45)).frame(width: wheel, height: wheel).spinBack(b.charging ? 60 : 110, on).position(x: 45, y: top + wheel / 2 - 3)
+                WaterWheel(waves: 22, height: 3.5).fill(water.opacity(0.45)).frame(width: wheel, height: wheel).spinBack(b.charging ? 38 : 60, on).position(x: 45, y: top + wheel / 2 - 3)
                 // Drops on small wheels: they leap out of the water, fall back in and never stop.
                 ForEach(0..<5) { i in
                     let leap = [11.0, 15, 9, 17, 12][i] * (b.charging ? 1.5 : 1), size = [4.0, 3, 3.5, 3, 4.5][i]
@@ -111,7 +118,7 @@ struct BatteryView: View {
                         .rotationEffect(.degrees(Double(i) * 72)).spin([2.6, 3.4, 2.1, 3.9, 3.0][i] / (b.charging ? 1.4 : 1), on)
                         .position(x: [14.0, 30, 46, 62, 77][i], y: top + 5)
                 }
-                WaterWheel(waves: 44, height: 2.5).fill(water).frame(width: wheel, height: wheel).spin(b.charging ? 45 : 80, on).position(x: 45, y: top + wheel / 2).widgetAccentable()
+                WaterWheel(waves: 28, height: 2.5).fill(water).frame(width: wheel, height: wheel).spin(b.charging ? 28 : 50, on).position(x: 45, y: top + wheel / 2).widgetAccentable()
                 // Deeper water is darker.
                 LinearGradient(colors: [.clear, .black.opacity(0.42)], startPoint: UnitPoint(x: 0.5, y: min(top / 58 + 0.1, 0.95)), endPoint: .bottom)
             }
@@ -252,6 +259,7 @@ struct Mascot: View {
         return all.isEmpty ? acts((Bundle.main.resourceURL ?? root).appendingPathComponent("mascot")) : all
     }()
     static var count: Int { files.count }
+    private static let most = 12
     private static var cache: (index: Int, act: Act)?       // only the last one: widgets have little memory
     /// The panel smooths a picture that it has to enlarge, so each art pixel is made two screen pixels here.
     private static func sharp(_ png: Data) -> NSImage? {
@@ -265,8 +273,14 @@ struct Mascot: View {
     static func act(_ i: Int) -> Act {
         let file = i < 0 ? ((Bundle.main.resourceURL ?? home).appendingPathComponent("robot"), "idle") : files[i]
         if let hit = cache, hit.index == i { return hit.act }
+        var all: [Data] = []
+        while let d = try? Data(contentsOf: file.0.appendingPathComponent("\(file.1)-\(all.count + 1).png")) { all.append(d) }
+        // Notification Center goes through every picture each time it opens: 42 of them took it two seconds. So an act with
+        // more than `most` holds each pose a little longer.
+        let hold = (1...max(all.count, 1)).first { h in Set(stride(from: 0, to: all.count, by: h).map { all[$0] }).count <= most } ?? 1
         var order: [Data] = [], runs: [Data: [Range<Int>]] = [:], beat = 0
-        while let d = try? Data(contentsOf: file.0.appendingPathComponent("\(file.1)-\(beat + 1).png")) {
+        for i in all.indices {
+            let d = all[i / hold * hold]
             if runs[d] == nil { order.append(d) }
             if let last = runs[d]?.last, last.upperBound == beat { runs[d]![runs[d]!.count - 1] = last.lowerBound..<beat + 1 } else { runs[d, default: []].append(beat..<beat + 1) }
             beat += 1
